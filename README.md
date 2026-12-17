@@ -36,12 +36,11 @@ The reduction indicates that the average policy becomes harder to exploit within
 
 The game is deliberately much smaller than standard Liar's Dice. The result does not transfer automatically to six-sided dice, multiple players or elimination rounds. A useful extension is a larger game with sampled regret updates and a separate evaluation benchmark.
 
-## Requirements and files
+## Files
 
 Python 3.9+; no third-party dependencies are required.
 
-- `liars_dice.py` — original project implementation.
-- `requirements.txt` — dependency notes.
-- `results/` — outputs from the example run, including [terminal output](results/example_run.txt).
+- `liars_dice.py`: the full implementation.
+- `example_run.txt`: output from the example run.
 
-The example was rerun using the bundled source. This is a research/educational project; it is not a production system.
+This is a research and learning project, not a production system.
