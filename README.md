@@ -1,46 +1,51 @@
-# Liar's Dice — Strategy Solver
+# Liar's Dice: solving a small bluffing game
 
-A counterfactual regret minimization experiment for a reduced imperfect-information bidding game.
+**Question.** In a two-player Liar's Dice with one three-sided die each, who has the edge, and how often should you bid a face you don't hold?
 
-## Overview
+**Answer.** The second player wins 1/9 of a unit per round with best play. CFR+ pins this down to six decimal places in 10,000 iterations, where plain CFR is still 0.0004 away. In the solved strategy, the opener names a face he doesn't hold 34% to 58% of the time, depending on his die.
 
-I reduce Liar's Dice to two players with one fair three-sided die each. Each bid claims a minimum quantity of a face across both dice. The next player can raise the bid or challenge it; there are no wild faces. The challenge produces a zero-sum payoff of +1 or −1.
+## The game
+
+Each player privately rolls a die showing 1, 2 or 3. Player 1 opens with a bid such as "at least one 2" across both dice. Each later bid must be higher, first by quantity and then by face, up to "at least two 3s". Instead of raising, a player can call. If the last bid was true, the caller loses 1 unit. If it was false, the bidder loses 1. There are 9 deals and 6 possible bids.
+
+## Results
+
+| Iterations | CFR exploitability | CFR+ exploitability |
+|---:|---:|---:|
+| 10 | 0.180 | 0.048 |
+| 100 | 0.037 | 0.00069 |
+| 1,000 | 0.0037 | 0.000007 |
+| 10,000 | 0.00037 | 0.0000001 |
+
+Exploitability is the average of what a perfect opponent could win in each seat. Player 1's value is bounded above by his best response and below by minus player 2's. After 10,000 CFR+ iterations, both bounds read -0.111111, which matches -1/9. That is a numerical result. I have not proved it.
+
+**Opening bids in the solved strategy**
+
+| Your die | Names another face | Most common opening |
+|---:|---:|---|
+| 1 | 33.8% | at least one 1 (47%) |
+| 2 | 47.2% | at least one 1 (33%) or one 2 (31%) |
+| 3 | 58.2% | at least one 1 (43%) or one 3 (42%) |
+
+"At least one 1" is a cheap bid that is often true and gives away little, so all three dice use it. The game can have more than one equilibrium, so these exact mixes are one solution, not the only one.
 
 ## Method
 
-- Enumerate all nine private roll pairs and legal bid histories.
-- Group decision points by private die and public bid history.
-- Apply simultaneous CFR updates across all deals and derive a reach-weighted average strategy.
-- Calculate best responses using only the information available to the acting player; observed bids change the probability weights of the opponent's die.
-- Report exploitability as half the sum of the two players' best-response payoffs.
+- **Information sets:** your own die plus the public list of bids.
+- **CFR:** at each information set, keep a running total of how much better each action would have done than the current mix, and play actions in proportion to their positive totals.
+- **CFR+:** reset negative totals to zero, weight later iterations more in the average, and let the players update in turn (Tammelin, 2014).
+- **Best response:** for each die, choose the move with the highest value given what the opponent's bids reveal about his die. This is exact, with no sampling.
 
 ## Run
 
 ```bash
-python liars_dice.py
-python liars_dice.py --iterations 500
-python liars_dice.py --play --seed 7
+python liars_dice.py                  # about 25 seconds
+python liars_dice.py --play --seed 7  # then play the CFR+ strategy
+pip install pytest && pytest -q
 ```
 
-## Reproduced results
+The tests check the rules, check that no random strategy beats the best response, check that the game value lies between the two best-response bounds, and confirm that CFR+ converges faster than CFR.
 
-| Training iterations | Exploitability (units/round) |
-|---:|---:|
-| 1 | 0.71821 |
-| 10 | 0.18026 |
-| 100 | 0.03735 |
+## Limitations
 
-The reduction indicates that the average policy becomes harder to exploit within the defined game. The output also reports the opening-bid distribution for each private die.
-
-## Limitations and next steps
-
-The game is deliberately much smaller than standard Liar's Dice. The result does not transfer automatically to six-sided dice, multiple players or elimination rounds. A useful extension is a larger game with sampled regret updates and a separate evaluation benchmark.
-
-## Files
-
-Python 3.9+; no third-party dependencies are required.
-
-- `liars_dice.py`: the full implementation.
-- `example_run.txt`: output from the example run.
-
-This is a research and learning project, not a production system.
+Real Liar's Dice uses five six-sided dice per player and wild ones. That game is far too large to walk in full and needs sampling and abstraction.

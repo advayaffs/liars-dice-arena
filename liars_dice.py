@@ -40,8 +40,12 @@ def normalize(weights):
     return [weight / total for weight in weights]
 
 
-def train_step(regrets, totals):
-    """One simultaneous CFR update over every roll and legal history."""
+def train_step(regrets, totals, variant="cfr", iteration=1, updating=(0, 1)):
+    """One CFR update over every roll and legal history.
+
+    variant="cfr+" floors regrets at zero and weights the average strategy by
+    the iteration number. Only the players in `updating` change their regrets.
+    """
     # Use the same strategy for all nine rolls in this training step.
     strategies = {}
 
@@ -69,15 +73,43 @@ def train_step(regrets, totals):
             values.append(value)
             expected += probability * value
 
-        for i, value in enumerate(values):
-            # How much better would this move have been than our usual mix?
-            regret = value - expected
-            regrets[key][i] += reach[1 - player] * regret
-            totals[key][i] += reach[player] * strategy[i]
+        if player in updating:
+            weight = iteration if variant == "cfr+" else 1
+            for i, value in enumerate(values):
+                # How much better would this move have been than our usual mix?
+                regret = value - expected
+                regrets[key][i] += reach[1 - player] * regret
+                totals[key][i] += weight * reach[player] * strategy[i]
         return expected
 
     for dice in DEALS:
         visit(dice, (), (1.0, 1.0))
+    if variant == "cfr+":
+        for row in regrets.values():
+            row[:] = [max(0.0, r) for r in row]
+
+
+def solve(iterations, variant="cfr", checkpoints=()):
+    """Return the average policy and (iteration, BR1, BR2) at each checkpoint."""
+    if variant not in ("cfr", "cfr+"):
+        raise ValueError("variant must be cfr or cfr+")
+    regrets, totals, record = {}, {}, []
+    for step in range(1, iterations + 1):
+        if variant == "cfr":
+            train_step(regrets, totals)
+        else:
+            # Alternate: player 1 updates, then player 2 sees the new strategy.
+            train_step(regrets, totals, variant, step, updating=(0,))
+            train_step(regrets, totals, variant, step, updating=(1,))
+        if step in checkpoints or step == iterations:
+            policy = {key: normalize(row) for key, row in totals.items()}
+            record.append((step, best_response(policy, 0), best_response(policy, 1)))
+    return policy, record
+
+
+def bluff_rate(policy, face):
+    """Chance that the opening bid names a face the opener does not hold."""
+    return sum(p for bid, p in zip(BIDS, policy[face, ()]) if bid[1] != face)
 
 
 def best_response(policy, seat):
@@ -157,28 +189,28 @@ def play(policy, rng):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--iterations", type=int, default=100)
+    parser.add_argument("--iterations", type=int, default=10000)
     parser.add_argument("--play", action="store_true")
     parser.add_argument("--seed", type=int, help="reproduce deals and bot moves in play mode")
     args = parser.parse_args()
     if args.iterations < 1:
         parser.error("--iterations must be positive")
-    regrets, totals = {}, {}
-    print("Iterations   P1 best response   P2 best response   Exploitability")
-    for step in range(1, args.iterations + 1):
-        train_step(regrets, totals)
-        if step in (1, 10, 100, 1000, args.iterations):
-            policy = {key: normalize(row) for key, row in totals.items()}
-            first = best_response(policy, 0)
-            second = best_response(policy, 1)
-            exploitability = (first + second) / 2
-            print(f"{step:10} {first:18.5f} {second:18.5f} {exploitability:16.5f}")
-    print("\nOpening bids by private die (average strategy):")
+    checkpoints = {n for n in (1, 10, 100, 1000, 10000, 100000) if n <= args.iterations}
+    print("Variant  Iterations   P1 best response   P2 best response   Exploitability")
+    policies = {}
+    for variant in ("cfr", "cfr+"):
+        policies[variant], record = solve(args.iterations, variant, checkpoints)
+        for step, first, second in record:
+            print(f"{variant.upper():7} {step:11} {first:18.5f} {second:18.5f} {(first + second) / 2:16.7f}")
+    policy = policies["cfr+"]
+    first, second = best_response(policy, 0), best_response(policy, 1)
+    print(f"\nPlayer 1's value lies between {-second:.6f} and {first:.6f} per round.")
+    print("\nOpening bids by private die (CFR+ average strategy):")
     for face in FACES:
         openings = []
         for bid, probability in zip(BIDS, policy[face, ()]):
             openings.append(f"{bid} {probability:.1%}")
-        print(f"Die {face}:", " | ".join(openings))
+        print(f"Die {face}:", " | ".join(openings), f"| names another face {bluff_rate(policy, face):.1%}")
     if args.play:
         play(policy, random.Random(args.seed))
 
